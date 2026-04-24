@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<hdevelop file_version="1.2" halcon_version="25.05.0.0">
+<procedure name="main">
+<interface/>
+<body>
+<c>* ============================================================</c>
+<c>*  DL Edge Extractor �?一键出结果（轻量版�?/c>
+<c>*  �?F5 到底直接出图，无需等待交互</c>
+<c>* ============================================================</c>
+<l>dev_update_window ('off')</l>
+<l>dev_update_var ('off')</l>
+<l>dev_update_lut ('off')</l>
+<l>dev_close_window ()</l>
+<c>* </c>
+<c>* 设置图像搜索路径（指向本项目�?images 目录�?/c>
+<l>ImageBaseDir := 'C:/Users/23501/.qclaw/workspace/halcon/projects/dl_edge_extractor/images'</l>
+<l>set_system ('image_dir', ImageBaseDir)</l>
+<c>* </c>
+<c>* 1) 模型配置</c>
+<l>read_dl_model ('pretrained_dl_edge_extractor.hdl', DLModelHandle)</l>
+<l>set_dl_model_param (DLModelHandle, 'image_dimensions', [512, 512, 1])</l>
+<l>set_dl_model_param (DLModelHandle, 'batch_size', 1)</l>
+<l>create_dl_preprocess_param_from_model (DLModelHandle, 'none', 'full_domain', [], [], [], DLPreprocessParam)</l>
+<c>* </c>
+<c>* 2) 读图并缩�?/c>
+<l>read_image (ImageRaw, 'brake_disk/brake_disk_bike_01')</l>
+<l>crop_rectangle1 (ImageRaw, Image, 25, 55, 470, 500)</l>
+<l>zoom_image_size (Image, Image, 512, 512, 'constant')</l>
+<l>get_image_size (Image, W, H)</l>
+<c>* </c>
+<c>* 3) 推理</c>
+<l>gen_dl_samples_from_images (Image, DLSample)</l>
+<l>preprocess_dl_samples (DLSample, DLPreprocessParam)</l>
+<l>apply_dl_model (DLModelHandle, DLSample, [], DLResult)</l>
+<l>get_dict_object (SegImg, DLResult, 'segmentation_image')</l>
+<l>get_dict_object (SegConf, DLResult, 'segmentation_confidence')</l>
+<l>zoom_image_size (SegImg, SegImgR, W, H, 'constant')</l>
+<l>zoom_image_size (SegConf, SegConfR, W, H, 'constant')</l>
+<c>* </c>
+<c>* 4) 后处理：置信度过�?+ 骨架�?/c>
+<l>MinConf := 0.5</l>
+<l>threshold (SegImgR, Region, 1, 255)</l>
+<l>threshold (SegConfR, ConfRegion, MinConf, 255)</l>
+<l>intersection (Region, ConfRegion, ConfidentEdges)</l>
+<l>skeleton (ConfidentEdges, Edges)</l>
+<c>* </c>
+<c>* 5) 四窗口对比显�?/c>
+<l>dev_open_window (0, 0, 1024, 1024, 'black', WinMain)</l>
+<l>set_display_font (WinMain, 11, 'mono', 'true', 'false')</l>
+<l>dev_set_part (0, 0, H - 1, W - 1)</l>
+<c>* </c>
+<l>dev_set_window_extents (WinMain, 0, 0, 512, 512)</l>
+<l>dev_set_window (WinMain)</l>
+<l>dev_display (Image)</l>
+<l>dev_disp_text ('�?原始图像', 'window', 'top', 'left', 'white', 'box', 'true')</l>
+<c>* </c>
+<l>dev_set_window_extents (WinMain, 0, 512, 512, 512)</l>
+<l>dev_set_window (WinMain)</l>
+<l>dev_set_colored (6)</l>
+<l>dev_display (SegImgR)</l>
+<l>dev_disp_text ('�?分割图像 (edge=255/background=0)', 'window', 'top', 'left', 'white', 'box', 'true')</l>
+<c>* </c>
+<l>dev_set_window_extents (WinMain, 512, 0, 512, 512)</l>
+<l>dev_set_window (WinMain)</l>
+<l>dev_display (Image)</l>
+<l>dev_set_colored (6)</l>
+<l>dev_display (ConfidentEdges)</l>
+<l>dev_disp_text ('�?边缘区域 (conf>' + MinConf + ')', 'window', 'top', 'left', 'white', 'box', 'true')</l>
+<c>* </c>
+<l>dev_set_window_extents (WinMain, 512, 512, 512, 512)</l>
+<l>dev_set_window (WinMain)</l>
+<l>dev_display (Image)</l>
+<l>dev_set_color ('cyan')</l>
+<l>dev_display (Edges)</l>
+<l>dev_disp_text ('�?最终边缘骨�?(XLD)', 'window', 'top', 'left', 'white', 'box', 'true')</l>
+<c>* </c>
+<l>dev_disp_text ('DL Edge Extractor �?4步流�? 分割图→阈值→交集→骨�?, 'window', 'bottom', 'right', 'light_blue', [], [])</l>
+<c>* </c>
+<l>clear_dl_model (DLModelHandle)</l>
+</body>
+<docu id="main">
+<parameters/>
+</docu>
+</procedure>
+</hdevelop>

@@ -1,0 +1,183 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<hdevelop file_version="1.2" halcon_version="25.11.0.0">
+<procedure name="main">
+<interface/>
+<body>
+<c>* ============================================================</c>
+<c>*  DL Edge Extractor 实战演示</c>
+<c>*  用 HALCON 预训练边缘提取模型检测刹车盘边缘</c>
+<c>*  数据: brake_disk_bike_01 (本项目 images/ 目录下)</c>
+<c>* ============================================================</c>
+<l>dev_close_window ()</l>
+<l>dev_update_off ()</l>
+<c>* </c>
+<c>* 设置图像搜索路径（指向本项目的 images 目录）</c>
+<l>ImageBaseDir := 'C:/Users/23501/.qclaw/workspace/halcon/projects/dl_edge_extractor/images'</l>
+<l>set_system ('image_dir', ImageBaseDir)</l>
+<c>* </c>
+<l>dev_open_window (0, 0, 640, 512, 'black', WindowHandle)</l>
+<l>set_display_font (WindowHandle, 14, 'mono', 'true', 'false')</l>
+<c>* </c>
+<c>* 1) 读取预训练边缘提取模型</c>
+<l>read_dl_model ('pretrained_dl_edge_extractor.hdl', DLModelHandle)</l>
+<c>* </c>
+<c>* 2) 设置模型参数</c>
+<l>ImageWidth := 512</l>
+<l>ImageHeight := 512</l>
+<c>* 输入尺寸必须能被 16 整除！这是网络的降采样步长要求</c>
+<l>set_dl_model_param (DLModelHandle, 'image_dimensions', [ImageWidth, ImageHeight, 1])</l>
+<l>set_dl_model_param (DLModelHandle, 'batch_size', 1)</l>
+<c>* </c>
+<c>* 3) 生成预处理参数</c>
+<l>create_dl_preprocess_param_from_model (DLModelHandle, 'none', 'full_domain', [], [], [], DLPreprocessParam)</l>
+<c>* </c>
+<c>* 4) 读取原始刹车盘图像（640x512）并缩放到网络输入尺寸</c>
+<l>read_image (ImageRaw, 'brake_disk/brake_disk_bike_01')</l>
+<l>crop_rectangle1 (ImageRaw, ImageCropped, 25, 55, 470, 500)</l>
+<l>zoom_image_size (ImageCropped, Image, ImageWidth, ImageHeight, 'constant')</l>
+<l>dev_display (Image)</l>
+<l>dev_disp_text ('原始图像', 'window', 'top', 'left', 'white', 'box', 'true')</l>
+<l>dev_disp_text ('按 F5 继续', 'window', 'bottom', 'right', 'white', [], [])</l>
+<l>stop ()</l>
+<c>* </c>
+<c>* ============================================================</c>
+<c>*  核心推理流程（对应 apply_dl_edge_extractor 辅助过程）</c>
+<c>* ============================================================</c>
+<c>* </c>
+<c>* 4a) 生成 DLSample 并预处理</c>
+<l>gen_dl_samples_from_images (Image, DLSample)</l>
+<l>preprocess_dl_samples (DLSample, DLPreprocessParam)</l>
+<c>* </c>
+<c>* 4b) 应用深度学习模型</c>
+<l>apply_dl_model (DLModelHandle, DLSample, [], DLResult)</l>
+<c>* </c>
+<c>* 4c) 提取分割结果和置信度图</c>
+<l>get_dict_object (SegmentationImage, DLResult, 'segmentation_image')</l>
+<l>get_dict_object (SegmentationConfidence, DLResult, 'segmentation_confidence')</l>
+<c>* </c>
+<c>* 5) 调整分割图和置信度图尺寸（预处理可能改变了尺寸）</c>
+<l>get_image_size (Image, ImgW, ImgH)</l>
+<l>zoom_image_size (SegmentationImage, SegImageOut, ImgW, ImgH, 'constant')</l>
+<l>zoom_image_size (SegmentationConfidence, SegConfOut, ImgW, ImgH, 'constant')</l>
+<c>* </c>
+<c>* 6) 后处理：二值化 + 置信度过滤 + 取交集</c>
+<l>MinConfidence := 0.5</l>
+<l>threshold (SegImageOut, EdgeRegion, 1, 255)</l>
+<l>threshold (SegConfOut, ConfidentRegion, MinConfidence, 255)</l>
+<l>intersection (EdgeRegion, ConfidentRegion, ConfidentEdgeRegion)</l>
+<c>* </c>
+<c>* 7) 骨架化 + 显示</c>
+<l>skeleton (ConfidentEdgeRegion, DLEdges)</l>
+<l>dev_display (Image)</l>
+<l>dev_set_color ('cyan')</l>
+<l>dev_display (DLEdges)</l>
+<l>dev_disp_text ('DL Edge Extractor 结果 (置信度&gt;' + MinConfidence + ')', 'window', 'top', 'left', 'white', 'box', 'true')</l>
+<l>stop ()</l>
+<c>* </c>
+<c>* ============================================================</c>
+<c>*  测试不同置信度阈值的效果</c>
+<c>* ============================================================</c>
+<l>dev_open_window (0, 0, 1200, 400, 'black', WindowGrid)</l>
+<l>set_display_font (WindowGrid, 12, 'mono', 'true', 'false')</l>
+<l>Colors := ['#00FF00', '#FFFF00', '#FF8800', '#FF0000']</l>
+<l>MinCons := [0.3, 0.5, 0.7, 0.9]</l>
+<l>for Idx := 0 to |MinCons| - 1 by 1</l>
+<l>    threshold (SegConfOut, ConfReg, MinCons[Idx], 255)</l>
+<l>    intersection (EdgeRegion, ConfReg, ConfEdgeReg)</l>
+<l>    skeleton (ConfEdgeReg, Skel)</l>
+<l>    Col := Idx * 300</l>
+<l>    dev_set_window_extents ( 0, Col, 300, 400)</l>
+<l>    dev_set_window (WindowGrid)</l>
+<l>    dev_display (Image)</l>
+<l>    dev_set_color (Colors[Idx])</l>
+<l>    dev_display (Skel)</l>
+<l>    dev_disp_text ('MinConf=' + MinCons[Idx], 'window', 'top', 'left', 'white', 'box', 'true')</l>
+<l>    count_obj (Skel, NumEdges)</l>
+<l>    dev_disp_text ('边缘像素数: ' + NumEdges, 'window', 'bottom', 'left', 'white', 'box', 'true')</l>
+<l>endfor</l>
+<l>dev_disp_text ('不同置信度阈值对比 (F5 继续)', 'window', 'top', 'right', 'white', [], [])</l>
+<l>stop ()</l>
+<l>dev_close_window ()</l>
+<c>* </c>
+<c>* ============================================================</c>
+<c>*  测试鲁棒性：低对比度 + 噪声</c>
+<c>* ============================================================</c>
+<l>dev_open_window (0, 0, 800, 800, 'black', WindowRobust)</l>
+<l>set_display_font (WindowRobust, 13, 'mono', 'true', 'false')</l>
+<l>WaitSeconds := 1.2</l>
+<l>dev_set_color ('cyan')</l>
+<c>* </c>
+<c>* 低对比度测试</c>
+<l>dev_set_window (WindowRobust)</l>
+<l>dev_display (Image)</l>
+<l>dev_disp_text ('测试1: 原始图像', 'window', 'top', 'left', 'white', 'box', 'true')</l>
+<l>wait_seconds (WaitSeconds)</l>
+<c>* </c>
+<l>scale_image (Image, ImageDark, 0.3, 30)</l>
+<l>gen_dl_samples_from_images (ImageDark, DLSampleDark)</l>
+<l>preprocess_dl_samples (DLSampleDark, DLPreprocessParam)</l>
+<l>apply_dl_model (DLModelHandle, DLSampleDark, [], DLResultDark)</l>
+<l>get_dict_object (SegImgDark, DLResultDark, 'segmentation_image')</l>
+<l>get_dict_object (SegConfDark, DLResultDark, 'segmentation_confidence')</l>
+<l>zoom_image_size (SegImgDark, SegImgDarkR, ImgW, ImgH, 'constant')</l>
+<l>zoom_image_size (SegConfDark, SegConfDarkR, ImgW, ImgH, 'constant')</l>
+<l>threshold (SegImgDarkR, EdgeDark, 1, 255)</l>
+<l>threshold (SegConfDarkR, ConfDark, 0.5, 255)</l>
+<l>intersection (EdgeDark, ConfDark, ConfEdgeDark)</l>
+<l>skeleton (ConfEdgeDark, SkelDark)</l>
+<l>dev_clear_window ()</l>
+<l>dev_display (ImageDark)</l>
+<l>dev_display (SkelDark)</l>
+<l>dev_disp_text ('测试2: 低对比度 (×0.3, +30)', 'window', 'top', 'left', 'white', 'box', 'true')</l>
+<l>wait_seconds (WaitSeconds)</l>
+<c>* </c>
+<c>* 噪声测试</c>
+<l>add_noise_white (Image, ImageNoise, 50)</l>
+<l>gen_dl_samples_from_images (ImageNoise, DLSampleNoise)</l>
+<l>preprocess_dl_samples (DLSampleNoise, DLPreprocessParam)</l>
+<l>apply_dl_model (DLModelHandle, DLSampleNoise, [], DLResultNoise)</l>
+<l>get_dict_object (SegImgNoise, DLResultNoise, 'segmentation_image')</l>
+<l>get_dict_object (SegConfNoise, DLResultNoise, 'segmentation_confidence')</l>
+<l>zoom_image_size (SegImgNoise, SegImgNoiseR, ImgW, ImgH, 'constant')</l>
+<l>zoom_image_size (SegConfNoise, SegConfNoiseR, ImgW, ImgH, 'constant')</l>
+<l>threshold (SegImgNoiseR, EdgeNoise, 1, 255)</l>
+<l>threshold (SegConfNoiseR, ConfNoise, 0.5, 255)</l>
+<l>intersection (EdgeNoise, ConfNoise, ConfEdgeNoise)</l>
+<l>skeleton (ConfEdgeNoise, SkelNoise)</l>
+<l>dev_clear_window ()</l>
+<l>dev_display (ImageNoise)</l>
+<l>dev_display (SkelNoise)</l>
+<l>dev_disp_text ('测试3: 高斯白噪声 (level=50)', 'window', 'top', 'left', 'white', 'box', 'true')</l>
+<l>wait_seconds (WaitSeconds)</l>
+<c>* </c>
+<c>* 同时低对比度+噪声（最难场景）</c>
+<l>scale_image (ImageDark, ImageDarkNoise, 0.3, 30)</l>
+<l>add_noise_white (ImageDarkNoise, ImageDarkNoise, 50)</l>
+<l>gen_dl_samples_from_images (ImageDarkNoise, DLSampleDN)</l>
+<l>preprocess_dl_samples (DLSampleDN, DLPreprocessParam)</l>
+<l>apply_dl_model (DLModelHandle, DLSampleDN, [], DLResultDN)</l>
+<l>get_dict_object (SegImgDN, DLResultDN, 'segmentation_image')</l>
+<l>get_dict_object (SegConfDN, DLResultDN, 'segmentation_confidence')</l>
+<l>zoom_image_size (SegImgDN, SegImgDNR, ImgW, ImgH, 'constant')</l>
+<l>zoom_image_size (SegConfDN, SegConfDNR, ImgW, ImgH, 'constant')</l>
+<l>threshold (SegImgDNR, EdgeDN, 1, 255)</l>
+<l>threshold (SegConfDNR, ConfDN, 0.5, 255)</l>
+<l>intersection (EdgeDN, ConfDN, ConfEdgeDN)</l>
+<l>skeleton (ConfEdgeDN, SkelDN)</l>
+<l>dev_clear_window ()</l>
+<l>dev_display (ImageDarkNoise)</l>
+<l>dev_display (SkelDN)</l>
+<l>dev_disp_text ('测试4: 低对比度 + 噪声 (最难)', 'window', 'top', 'left', 'white', 'box', 'true')</l>
+<l>dev_disp_text ('深度学习边缘提取的鲁棒性优势体现于此', 'window', 'bottom', 'left', 'orange', 'box', 'true')</l>
+<l>dev_disp_text ('完成！想重训练自定义边缘？参考 dl_edge_extractor_retrain.hdev', 'window', 'bottom', 'right', 'orange', 'box', 'true')</l>
+<l>stop ()</l>
+<c>* </c>
+<c>* 释放资源</c>
+<l>clear_dl_model (DLModelHandle)</l>
+<l>dev_close_window ()</l>
+</body>
+<docu id="main">
+<parameters/>
+</docu>
+</procedure>
+</hdevelop>

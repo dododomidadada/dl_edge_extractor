@@ -1,0 +1,145 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<hdevelop file_version="1.2" halcon_version="25.11.0.0">
+<procedure name="main">
+<interface/>
+<body>
+<c>* ============================================================</c>
+<c>*  BSDS500 UNet Edge Extractor -- ONNX Segmentation Demo</c>
+<c>*  HALCON 25.11 Progress</c>
+<c>* </c>
+<c>*  Model: best_model_seg_single.onnx</c>
+<c>*  - Single output: softmax probabilities [B, 2, H, W]</c>
+<c>*  - Output key: /Transpose_1 (HALCON internal name)</c>
+<c>*  - ImageNet normalization baked inside ONNX</c>
+<c>*  - Input: raw [0,255] RGB float image</c>
+<c>*  Training: BSDS500, F1=0.40, epoch 63</c>
+<c>* ============================================================</c>
+<l>dev_close_window ()</l>
+<l>dev_update_off ()</l>
+<c>* </c>
+<c>* --- Paths ---</c>
+<l>OnnxModelPath := 'C:/Users/23501/.qclaw/workspace/bsds500_output/best_model_seg_single.onnx'</l>
+<l>ImageBaseDir := 'C:/Users/23501/.qclaw/workspace/halcon/projects/dl_edge_extractor/images'</l>
+<l>set_system ('image_dir', ImageBaseDir)</l>
+<c>* </c>
+<c>* ============================================================</c>
+<c>*  1) Load ONNX model</c>
+<c>* ============================================================</c>
+<l>read_dl_model (OnnxModelPath, DLModelHandle)</l>
+<c>* </c>
+<c>* ============================================================</c>
+<c>*  2) Set model type (ONNX loads as generic, must change)</c>
+<c>* ============================================================</c>
+<l>set_dl_model_param (DLModelHandle, 'type', 'segmentation')</l>
+<l>set_dl_model_param (DLModelHandle, 'class_ids', [1, 2])</l>
+<l>set_dl_model_param (DLModelHandle, 'class_names', ['background', 'edge'])</l>
+<l>set_dl_model_param (DLModelHandle, 'image_range_min', 0)</l>
+<l>set_dl_model_param (DLModelHandle, 'image_range_max', 255)</l>
+<l>set_dl_model_param (DLModelHandle, 'batch_size', 1)</l>
+<c>* </c>
+<c>* Device</c>
+<l>query_available_dl_devices (['runtime', 'runtime'], ['gpu', 'cpu'], DLDeviceHandles)</l>
+<l>if (|DLDeviceHandles| == 0)</l>
+<l>    throw ('No supported DL device found')</l>
+<l>endif</l>
+<l>DLDevice := DLDeviceHandles[0]</l>
+<l>set_dl_model_param (DLModelHandle, 'device', DLDevice)</l>
+<c>* </c>
+<c>* Query model dimensions</c>
+<l>get_dl_model_param (DLModelHandle, 'image_width', ImageWidth)</l>
+<l>get_dl_model_param (DLModelHandle, 'image_height', ImageHeight)</l>
+<l>dev_open_window (0, 0, 640, 480, 'black', WindowHandle)</l>
+<l>set_display_font (WindowHandle, 14, 'mono', 'true', 'false')</l>
+<l>dev_disp_text ('Model loaded: ' + ImageWidth + 'x' + ImageHeight, 'window', 'top', 'left', 'white', 'box', 'true')</l>
+<c>* </c>
+<c>* Preprocessing</c>
+<l>create_dl_preprocess_param_from_model (DLModelHandle, 'none', 'full_domain', [], [], [], DLPreprocessParam)</l>
+<c>* </c>
+<c>* ============================================================</c>
+<c>*  3) Read test image</c>
+<c>* ============================================================</c>
+<l>read_image (ImageRaw, 'brake_disk/brake_disk_bike_01')</l>
+<l>crop_rectangle1 (ImageRaw, ImageCropped, 25, 55, 470, 500)</l>
+<l>zoom_image_size (ImageCropped, Image, ImageWidth, ImageHeight, 'constant')</l>
+<c>* </c>
+<l>count_channels (Image, NumChannels)</l>
+<l>if (NumChannels == 1)</l>
+<l>    compose3 (Image, Image, Image, ImageRGB)</l>
+<l>    Image := ImageRGB</l>
+<l>endif</l>
+<c>* </c>
+<l>dev_display (Image)</l>
+<l>dev_disp_text ('Input image - Press F5 to run inference', 'window', 'top', 'left', 'white', 'box', 'true')</l>
+<l>stop ()</l>
+<c>* </c>
+<c>* ============================================================</c>
+<c>*  4) Inference</c>
+<c>* ============================================================</c>
+<l>gen_dl_samples_from_images (Image, DLSample)</l>
+<l>preprocess_dl_samples (DLSample, DLPreprocessParam)</l>
+<l>apply_dl_model (DLModelHandle, DLSample, [], DLResult)</l>
+<c>* </c>
+<c>* ============================================================</c>
+<c>*  5) Extract output tensor</c>
+<c>*     HALCON ONNX output key is /Transpose_1</c>
+<c>*     Output shape: [H, W, 2] (after transpose from NCHW)</c>
+<c>*     Channel 0 = background prob, Channel 1 = edge prob</c>
+<c>* ============================================================</c>
+<l>get_dict_object (ProbImage, DLResult, '/Transpose_1')</l>
+<l>get_image_size (ProbImage, ProbWidth, ProbHeight)</l>
+<l>count_channels (ProbImage, ProbChannels)</l>
+<l>dev_disp_text ('Output: ' + ProbWidth + 'x' + ProbHeight + ' x ' + ProbChannels + ' channels', 'window', 'top', 'left', 'white', 'box', 'true')</l>
+<c>* </c>
+<c>* Extract edge probability (channel 2 = index 1)</c>
+<c>* Note: access_channel uses 1-based index, so channel 2 is edge</c>
+<l>access_channel (ProbImage, EdgeProb, 2)</l>
+<c>* </c>
+<c>* ============================================================</c>
+<c>*  6) Threshold and post-process</c>
+<c>* ============================================================</c>
+<l>MinConfidence := 0.5</l>
+<l>threshold (EdgeProb, EdgeRegion, MinConfidence, 1.0)</l>
+<l>skeleton (EdgeRegion, DLEdges)</l>
+<c>* </c>
+<l>dev_display (Image)</l>
+<l>dev_set_color ('cyan')</l>
+<l>dev_set_draw ('margin')</l>
+<l>dev_set_line_width (1)</l>
+<l>dev_display (DLEdges)</l>
+<l>dev_disp_text ('BSDS500 UNet edge detection (F1=0.40)', 'window', 'top', 'left', 'white', 'box', 'true')</l>
+<l>area_center (DLEdges, EdgeArea, _, _)</l>
+<l>dev_disp_text ('Edge pixels: ' + EdgeArea + ' (threshold=' + MinConfidence + ')', 'window', 'bottom', 'left', 'green', 'box', 'true')</l>
+<l>stop ()</l>
+<c>* </c>
+<c>* ============================================================</c>
+<c>*  7) Multi-threshold comparison</c>
+<c>* ============================================================</c>
+<l>dev_close_window ()</l>
+<l>dev_open_window (0, 0, 1200, 400, 'black', WindowGrid)</l>
+<l>set_display_font (WindowGrid, 12, 'mono', 'true', 'false')</l>
+<l>Colors := ['#00FF00', '#FFFF00', '#FF8800', '#FF0000']</l>
+<l>MinCons := [0.3, 0.5, 0.7, 0.9]</l>
+<l>for Idx := 0 to |MinCons| - 1 by 1</l>
+<l>    threshold (EdgeProb, EdgeReg, MinCons[Idx], 1.0)</l>
+<l>    skeleton (EdgeReg, Skel)</l>
+<l>    Col := Idx * 300</l>
+<l>    dev_set_window_extents (0, Col, 300, 400)</l>
+<l>    dev_set_window (WindowGrid)</l>
+<l>    dev_display (Image)</l>
+<l>    dev_set_color (Colors[Idx])</l>
+<l>    dev_display (Skel)</l>
+<l>    dev_disp_text ('conf&gt;' + MinCons[Idx], 'window', 'top', 'left', 'white', 'box', 'true')</l>
+<l>    area_center (Skel, SkelArea, _, _)</l>
+<l>    dev_disp_text ('Edge px: ' + SkelArea, 'window', 'bottom', 'left', 'white', 'box', 'true')</l>
+<l>endfor</l>
+<l>stop ()</l>
+<c>* </c>
+<c>* Cleanup</c>
+<l>clear_dl_model (DLModelHandle)</l>
+<l>dev_close_window ()</l>
+</body>
+<docu id="main">
+<parameters/>
+</docu>
+</procedure>
+</hdevelop>

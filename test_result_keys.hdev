@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<hdevelop file_version="1.2" halcon_version="25.11.0.0">
+<procedure name="main">
+<interface/>
+<body>
+<c>* Minimal test: load ONNX, run inference, dump result keys</c>
+<l>OnnxModelPath := 'C:/Users/23501/.qclaw/workspace/bsds500_output/best_model_seg_single.onnx'</l>
+<l>read_dl_model (OnnxModelPath, DLModelHandle)</l>
+<l>set_dl_model_param (DLModelHandle, 'type', 'segmentation')</l>
+<l>set_dl_model_param (DLModelHandle, 'class_ids', [1, 2])</l>
+<l>set_dl_model_param (DLModelHandle, 'class_names', ['background', 'edge'])</l>
+<l>set_dl_model_param (DLModelHandle, 'image_range_min', 0)</l>
+<l>set_dl_model_param (DLModelHandle, 'image_range_max', 255)</l>
+<l>set_dl_model_param (DLModelHandle, 'batch_size', 1)</l>
+<l>set_dl_model_param (DLModelHandle, 'runtime', 'cpu')</l>
+<c>* Create a tiny test image (3 channels, 256x192)</c>
+<l>gen_image_const (ImageR, 'byte', 192, 256)</l>
+<l>gen_image_const (ImageG, 'byte', 192, 256)</l>
+<l>gen_image_const (ImageB, 'byte', 192, 256)</l>
+<l>compose3 (ImageR, ImageG, ImageB, TestImage)</l>
+<c>* Preprocess</c>
+<l>create_dl_preprocess_param_from_model (DLModelHandle, 'none', 'full_domain', [], [], [], DLPreprocessParam)</l>
+<l>gen_dl_samples_from_images (TestImage, DLSample)</l>
+<l>preprocess_dl_samples (DLSample, DLPreprocessParam)</l>
+<c>* Inference</c>
+<l>apply_dl_model (DLModelHandle, DLSample, [], DLResult)</l>
+<c>* Get keys</c>
+<l>get_dict_param (DLResult, 'keys', [], ResultKeys)</l>
+<l>clear_dl_model (DLModelHandle)</l>
+</body>
+<docu id="main">
+<parameters/>
+</docu>
+</procedure>
+</hdevelop>
